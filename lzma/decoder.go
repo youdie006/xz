@@ -196,6 +196,9 @@ func (d *decoder) decompress() error {
 	if d.eos {
 		return io.EOF
 	}
+	if d.size == 0 {
+		return d.finish()
+	}
 	for d.Dict.Available() >= maxMatchLen {
 		op, err := d.readOp()
 		switch err {
@@ -220,26 +223,33 @@ func (d *decoder) decompress() error {
 			return err
 		}
 		if d.size >= 0 && d.Decompressed() >= d.size {
-			d.eos = true
 			if d.Decompressed() > d.size {
+				d.eos = true
 				return errSize
 			}
-			if !d.rd.possiblyAtEnd() {
-				switch _, err = d.readOp(); err {
-				case nil:
-					return errSize
-				case io.EOF:
-					return io.ErrUnexpectedEOF
-				case errEOS:
-					break
-				default:
-					return err
-				}
-			}
-			return io.EOF
+			return d.finish()
 		}
 	}
 	return nil
+}
+
+// finish is called when all data announced in the header has been decoded. Only
+// an end of stream marker may follow. It returns io.EOF if everything is ok.
+func (d *decoder) finish() error {
+	d.eos = true
+	if !d.rd.possiblyAtEnd() {
+		switch _, err := d.readOp(); err {
+		case nil:
+			return errSize
+		case io.EOF:
+			return io.ErrUnexpectedEOF
+		case errEOS:
+			break
+		default:
+			return err
+		}
+	}
+	return io.EOF
 }
 
 // Errors that may be returned while decoding data.

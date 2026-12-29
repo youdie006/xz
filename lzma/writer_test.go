@@ -247,3 +247,53 @@ func BenchmarkWriter(b *testing.B) {
 		}
 	}
 }
+
+// TestSizeZero checks streams that announce a size of zero (issue #71).
+func TestSizeZero(t *testing.T) {
+	for _, eosMarker := range []bool{false, true} {
+		buf := new(bytes.Buffer)
+		w, err := WriterConfig{SizeInHeader: true, EOSMarker: eosMarker}.NewWriter(buf)
+		if err != nil {
+			t.Fatalf("NewWriter error %s", err)
+		}
+		if err = w.Close(); err != nil {
+			t.Fatalf("w.Close error %s", err)
+		}
+		r, err := NewReader(buf)
+		if err != nil {
+			t.Fatalf("NewReader error %s", err)
+		}
+		if r.header.Size != 0 {
+			t.Fatalf("header size is %d; want 0", r.header.Size)
+		}
+		p, err := ioutil.ReadAll(r)
+		if err != nil {
+			t.Fatalf("eosMarker %t: ReadAll error %s", eosMarker, err)
+		}
+		if len(p) != 0 || buf.Len() != 0 {
+			t.Fatalf("eosMarker %t: got %d bytes, %d bytes left; want none",
+				eosMarker, len(p), buf.Len())
+		}
+	}
+
+	// A stream with data must not pass as empty.
+	buf := new(bytes.Buffer)
+	w, err := WriterConfig{Size: 1}.NewWriter(buf)
+	if err != nil {
+		t.Fatalf("NewWriter error %s", err)
+	}
+	if _, err = w.Write([]byte("a")); err != nil {
+		t.Fatalf("w.Write error %s", err)
+	}
+	if err = w.Close(); err != nil {
+		t.Fatalf("w.Close error %s", err)
+	}
+	buf.Bytes()[5] = 0
+	r, err := NewReader(buf)
+	if err != nil {
+		t.Fatalf("NewReader error %s", err)
+	}
+	if _, err = ioutil.ReadAll(r); err != errSize {
+		t.Fatalf("ReadAll error %v; want %v", err, errSize)
+	}
+}
